@@ -12,16 +12,43 @@ jobs:
         with:
           node-version: 20
       - name: Extract, Install and Render
+        id: render
         run: |
-          if [ -f *.zip ]; then unzip -q *.zip -d proyek; fi
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -gt 0 ]; then
+            unzip -q "${zips[0]}" -d proyek
+          fi
+
           FILE=$(find . -name "package.json" | head -n 1)
-          if [ -z "$FILE" ]; then echo "File ZIP/package.json belum diunggah ke repo!"; ls -la; exit 1; fi
-          cd "$(dirname "$FILE")"
+          if [ -z "$FILE" ]; then
+            echo "File ZIP/package.json belum diunggah ke repo!"
+            ls -la
+            exit 1
+          fi
+
+          PROJ_DIR="$(cd "$(dirname "$FILE")" && pwd)"
+          cd "$PROJ_DIR"
           npm install
           npx playwright install --with-deps chromium
-          node render.js "$GITHUB_WORKSPACE/hasil.mp4"
+
+          # Catat waktu mulai agar hanya menangkap MP4 yang baru dibuat
+          touch "$GITHUB_WORKSPACE/.render_start"
+          node render.js
+
+          # Cari file MP4 hasil render (prioritas di folder proyek, lalu workspace)
+          OUT_FILE=$(find "$PROJ_DIR" "$GITHUB_WORKSPACE" -maxdepth 3 -type f -name "*.mp4" -newer "$GITHUB_WORKSPACE/.render_start" | head -n 1)
+          if [ -z "$OUT_FILE" ]; then
+            echo "Tidak ditemukan file .mp4 hasil render!"
+            exit 1
+          fi
+
+          BASENAME=$(basename "$OUT_FILE")
+          echo "out_path=$OUT_FILE" >> "$GITHUB_OUTPUT"
+          echo "out_name=${BASENAME%.mp4}" >> "$GITHUB_OUTPUT"
+          echo "Terdeteksi output: $OUT_FILE"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: hasil-video
-          path: hasil.mp4
-          
+          name: hasil-${{ steps.render.outputs.out_name }}
+          path: ${{ steps.render.outputs.out_path }}
