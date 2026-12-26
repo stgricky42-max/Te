@@ -10,14 +10,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Extract, Install and Render
         id: render
         run: |
           shopt -s nullglob
           zips=(*.zip)
+          ZIP_NAME="hasil-video"
+
           if [ ${#zips[@]} -gt 0 ]; then
-            unzip -q "${zips[0]}" -d proyek
+            ZIP_FILE="${zips[0]}"
+            ZIP_NAME="${ZIP_FILE%.zip}"
+            unzip -q "$ZIP_FILE" -d proyek
           fi
 
           FILE=$(find . -name "package.json" | head -n 1)
@@ -32,23 +36,20 @@ jobs:
           npm install
           npx playwright install --with-deps chromium
 
-          # Catat waktu mulai agar hanya menangkap MP4 yang baru dibuat
           touch "$GITHUB_WORKSPACE/.render_start"
           node render.js
 
-          # Cari file MP4 hasil render (prioritas di folder proyek, lalu workspace)
           OUT_FILE=$(find "$PROJ_DIR" "$GITHUB_WORKSPACE" -maxdepth 3 -type f -name "*.mp4" -newer "$GITHUB_WORKSPACE/.render_start" | head -n 1)
           if [ -z "$OUT_FILE" ]; then
             echo "Tidak ditemukan file .mp4 hasil render!"
             exit 1
           fi
 
-          BASENAME=$(basename "$OUT_FILE")
           echo "out_path=$OUT_FILE" >> "$GITHUB_OUTPUT"
-          echo "out_name=${BASENAME%.mp4}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$ZIP_NAME" >> "$GITHUB_OUTPUT"
           echo "Terdeteksi output: $OUT_FILE"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hasil-${{ steps.render.outputs.out_name }}
+          name: ${{ steps.render.outputs.zip_name }}
           path: ${{ steps.render.outputs.out_path }}
